@@ -1,6 +1,6 @@
 # 在 Clash Verge Rev 中为 OpenAI、Google（含 Gemini）和微软服务手动选择节点
 
-OpenAI 使用「OpenAI 手动选择」组。Gemini、Google 登录、搜索、Play、Google API 和 YouTube 共用「Google 手动选择」组。在「代理」页为这个组换线后，这些服务的新连接都会使用选定的节点。微软服务使用「微软 手动选择」组，GitHub 继续按原订阅规则分流。三个组共享候选列表，可以选同一条线路，也可以分别指定。节点变慢或掉线时，对应组会保留你的选择。需要换线时，在该组点选另一个节点。本文配置在 Linux 的 Clash Verge Rev 2.5.10、Mihomo 1.19.33 上验证过。
+OpenAI 使用「OpenAI 手动选择」组。Gemini、Google 登录、搜索、Play、Google API 和 YouTube 共用「Google 手动选择」组。在「代理」页为这个组换线后，这些服务的新连接都会使用选定的节点。微软服务使用「微软 手动选择」组，GitHub 继续按原订阅规则分流。每个组独立保存手动选择。需要换线时，在对应组点选另一个节点。本文配置在 Linux 的 Clash Verge Rev 2.5.10、Mihomo 1.19.33 上验证过。
 
 | 服务 | 分流规则 | 在「代理」中选择 |
 | --- | --- | --- |
@@ -13,16 +13,20 @@ OpenAI 使用「OpenAI 手动选择」组。Gemini、Google 登录、搜索、Pl
 
 ## 哪些节点会出现在组里
 
-脚本在每次加载订阅时按节点名称筛选，同时支持订阅直接列出的节点和 `proxy-providers` 提供的节点。
+脚本在每次加载订阅时按节点名称筛选，同时支持订阅直接列出的节点和 `proxy-providers` 提供的节点。各组都会筛掉套餐提示等非线路条目。
 
-| 节点名称示例 | 结果 | 原因 |
+- 「Google 手动选择」在地区上只排除带有中国大陆标记的节点。香港、澳门、台湾和其他地区均可入选，只有线路编号的节点也可以入选。
+- 「OpenAI 手动选择」和「微软 手动选择」要求节点名称包含可识别的地区、旗帜或 `ai`，并排除带有中国大陆或香港标记的节点。
+
+| 节点名称示例 | Google | OpenAI 和微软 |
 | --- | --- | --- |
-| `日本专线 02B` | 加入三个组 | 命中地区名。脚本也识别旗帜和常见地区缩写 |
-| `AI解锁专线 B`、`ai-01` | 加入三个组 | 名称含有 `ai` 即匹配，忽略大小写，允许缺少地区标记 |
-| `香港 AI`、`CN-AI`、`套餐到期 AI` | 排除 | 中国大陆、香港和套餐提示等排除项优先 |
-| `专线 01` | 排除 | 名称中没有可识别的地区或 `ai` |
+| `日本专线 02B`、`台湾专线 01B`、`澳门专线 01` | 加入 | 加入 |
+| `香港 AI`、`中国-香港` | 加入 | 排除 |
+| `AI解锁专线 B`、`ai-01` | 加入 | 加入 |
+| `专线 01` | 加入 | 排除 |
+| `CN-AI`、`中国大陆专线`、`套餐到期 AI` | 排除 | 排除 |
 
-地区取自订阅标签。对于只标了 `AI` 的线路，实际出口地区需要另行核实。
+地区筛选依据订阅标签。实际出口地区以使用该节点发起的请求为准。
 
 ## 安装全局脚本
 
@@ -34,22 +38,30 @@ OpenAI 使用「OpenAI 手动选择」组。Gemini、Google 登录、搜索、Pl
 ```js
 // OpenAI and Google start at REJECT. Microsoft starts at DIRECT.
 function main(config) {
-  const blocked = "🇨🇳|🇭🇰|香港|港島|港岛|港九|港服|港区|港區|九龍|九龙|新界|中国大陆|中國大陸|大陆|大陸|内地|內地|回国|回國|北京|上海|广州|廣州|深圳|杭州|hong[ ._-]*kong|china|mainland|shanghai|zhuhai|中国节点|中國節點|(?:^|[^a-z])(?:ai(?:hk|cn)|(?:hk|cn)ai)(?:[^a-z]|$)|(?:^|[^a-z])(?:hk(?:g|t|bn)?|cn|chn)(?:[^a-z]|$)|剩[余餘]|流量|到期|重置|套餐|续费|續費|导航|導航|公告|官网|官網|回家页|回家頁|🚫|https?://";
+  const notices = "剩[余餘]|流量|到期|重置|套餐|续费|續費|导航|導航|公告|官网|官網|回家页|回家頁|🚫|https?://";
+  const blocked = "🇨🇳|🇭🇰|香港|港島|港岛|港九|港服|港区|港區|九龍|九龙|新界|中国大陆|中國大陸|大陆|大陸|内地|內地|回国|回國|北京|上海|广州|廣州|深圳|杭州|hong[ ._-]*kong|china|mainland|shanghai|zhuhai|中国节点|中國節點|(?:^|[^a-z])(?:ai(?:hk|cn)|(?:hk|cn)ai)(?:[^a-z]|$)|(?:^|[^a-z])(?:hk(?:g|t|bn)?|cn|chn)(?:[^a-z]|$)|" + notices;
+  const googleBlocked = [
+    "🇨🇳|大陆|大陸|内地|內地|回国|回國",
+    "北京|上海|广州|廣州|深圳|杭州|珠海|苏州|蘇州|南京|成都|重庆|重慶|武汉|武漢|厦门|廈門|青岛|青島|天津|西安",
+    "(?:^|[^a-z])(?:mainland|cn|chn|prc|aicn|cnai|beijing|shanghai|guangzhou|shenzhen|hangzhou|zhuhai)(?:[^a-z]|$)",
+    "^[^a-z0-9\u3400-\u9fff]*(?:中国|中國|china)[ ._-]*(?:[0-9]|节点|節點|专线|專線|直连|直連|家宽|家寬|node|server|direct|telecom|unicom|mobile|$)",
+    notices
+  ].join("|");
   const regionNames = "台湾|台灣|臺灣|澳门|澳門|日本|新加坡|狮城|獅城|美国|美國|韩国|韓國|加拿大|英国|英國|德国|德國|法国|法國|澳大利亚|澳大利亞|澳洲|马来西亚|馬來西亞|菲律宾|菲律賓|印度|印尼|土耳其|俄[罗羅]斯|泰国|泰國|越南|尼日利亚|奈及利亞|巴西|荷兰|荷蘭|瑞士|瑞典|阿根廷|南非|墨西哥|意大利|義大利|西班牙|新西兰|紐西蘭";
   const english = "taiwan|taipei|maca[ou]|japan|tokyo|osaka|singapore|united[ -]states|america|los angeles|seattle|korea|seoul|canada|united kingdom|london|germany|frankfurt|france|paris|australia|malaysia|philippines|indonesia|india|turkey|russia|thailand|vietnam|nigeria|brazil|netherlands|switzerland|sweden|italy|spain|new zealand";
   const codes = "(?:^|[^a-z])(?:tw|twn|mo|jp|jpn|sg|sgp|us|usa|kr|kor|ca|can|uk|gb|de|fr|au|my|ph|id|in|tr|ru|th|vn|ng|br|nl|ch|se|it|es|nz)(?:[^a-z]|$)";
   // Use a Unicode code point range for regional-indicator flag pairs.
   const flags = "[🇦-🇿]{2}";
   const allowed = [flags, regionNames, english, codes, "ai"].join("|");
-  const accept = new RegExp(allowed, "iu");
-  const deny = new RegExp(blocked, "i");
   const nodes = config.proxies || [];
   const groups = config["proxy-groups"] || [];
-  const candidates = nodes.filter(node => node.name && accept.test(node.name) &&
-    !deny.test(node.name) && !/^(direct|reject|reject-drop|dns|pass)$/i.test(node.type));
   const providers = Object.keys(config["proxy-providers"] || {});
   const taken = new Set(nodes.concat(groups).map(item => item.name));
-  function addGroup(name, defaultProxy = "REJECT") {
+  function addGroup(name, defaultProxy = "REJECT", include = allowed, exclude = blocked) {
+    const accept = include ? new RegExp(include, "iu") : null;
+    const deny = new RegExp(exclude, "i");
+    const candidates = nodes.filter(node => node.name && (!accept || accept.test(node.name)) &&
+      !deny.test(node.name) && !/^(direct|reject|reject-drop|dns|pass)$/i.test(node.type));
     let target = name;
     while (taken.has(target)) target += "·";
     taken.add(target);
@@ -59,8 +71,8 @@ function main(config) {
     };
     if (providers.length) {
       group.use = providers;
-      group.filter = "(?i)" + allowed;
-      group["exclude-filter"] = "(?i)" + blocked;
+      if (include) group.filter = "(?i)" + include;
+      group["exclude-filter"] = "(?i)" + exclude;
       group["exclude-type"] = "Direct|Reject|RejectDrop|Dns|Pass";
     }
     groups.push(group);
@@ -68,7 +80,7 @@ function main(config) {
     return target;
   }
   const openai = addGroup("OpenAI 手动选择");
-  const google = addGroup("Google 手动选择");
+  const google = addGroup("Google 手动选择", "REJECT", "", googleBlocked);
   const microsoft = addGroup("微软 手动选择", "DIRECT");
   config.rules = [
     "GEOSITE,openai," + openai,
